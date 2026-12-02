@@ -1,6 +1,10 @@
 {
     "name": "pushinbr/pam-native-feature-flags",
     "description": "Typed targeting, deterministic rollouts and offline feature-flag snapshots for PAM Native.",
+    "homepage": "https://pamphp.com/packages/native-feature-flags/",
+    "support": {
+        "docs": "https://pamphp.com/packages/native-feature-flags/"
+    },
     "type": "pam-native-plugin",
     "license": "Apache-2.0",
     "require": {
