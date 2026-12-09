@@ -6,6 +6,7 @@ namespace Pam\Native\FeatureFlags;
 
 use InvalidArgumentException;
 use JsonException;
+use Pam\Native\Crypto;
 
 final readonly class SignedFlagSnapshot
 {
@@ -18,7 +19,7 @@ final readonly class SignedFlagSnapshot
     ) {
         if ($revision < 1 || $expiresAtUnix < 1 || strlen($payload) > 1_048_576
             || preg_match('/^[A-Za-z0-9._-]{1,128}$/D', $keyId) !== 1
-            || strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES
+            || strlen($signature) !== Crypto::ED25519_SIGNATURE_BYTES
         ) {
             throw new InvalidArgumentException('Invalid signed feature flag snapshot.');
         }
@@ -50,12 +51,15 @@ final readonly class SignedFlagSnapshot
         $signature = base64_decode($document['signature'], true);
         $publicKey = $trustedKeys[$document['keyId']] ?? null;
         if ($payload === false || $signature === false || !is_string($publicKey)
-            || strlen($publicKey) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES
+            || strlen($publicKey) !== Crypto::ED25519_PUBLIC_KEY_BYTES
         ) {
             throw new InvalidArgumentException('Signed snapshot encoding or key is invalid.');
         }
         $signed = self::message($document['revision'], $document['expiresAtUnix'], $document['keyId'], $payload);
-        if (!sodium_crypto_sign_verify_detached($signature, $signed, $publicKey)) {
+        // Pam\Native\Crypto verifies with ext-sodium where it is loaded (tests,
+        // desktop, servers) and through the host on Android and iOS, whose PHP
+        // runtime has no ext-sodium.
+        if (!Crypto::ed25519Verify($signature, $signed, $publicKey)) {
             throw new InvalidArgumentException('Signed snapshot signature is invalid.');
         }
         if ($document['expiresAtUnix'] < ($now ?? time())) {

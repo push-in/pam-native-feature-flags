@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 - 2026-12-09
+
+- `SignedFlagSnapshot::fromJson()` works on Android and iOS. It verified signatures with
+  `sodium_crypto_sign_verify_detached()`, and the PAM mobile PHP runtime has no ext-sodium, so on a
+  device every signed snapshot failed with `Error: Undefined constant "SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES"`
+  instead of being verified. It now verifies through `Pam\Native\Crypto::ed25519Verify()`: ext-sodium
+  where it is loaded (tests, desktop, servers), the PAM Native host elsewhere, with the same decisions.
+- Requires `pushinbr/pam-native` 1.19 or later (the first core with `Pam\Native\Crypto` and the host's
+  `pam_native_crypto()`); the plugin manifest's minimum is 1.19.0. Apps on an older core keep 0.3.1.
+- Tests: the verification through the host (`Crypto::useBackend(CryptoBackend::Native)`), and the core's
+  `MobileRuntimeAudit` over `src/`, which fails on any PHP extension the device runtime lacks.
+
 ## 0.3.1 - 2026-12-08
 
 - Installs with PAM Native 1.x: `pushinbr/pam-native` accepts `^0.8 || ^0.9 || ^0.10 || ^1.0`,
