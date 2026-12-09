@@ -38,6 +38,47 @@ use Pam\Native\FeatureFlags\SignedFlagSnapshot;
 use Pam\Native\FeatureFlags\FlagState;
 use Pam\Native\FeatureFlags\TargetingRule;
 use Pam\Native\Testing\NativeTestHarness;
+use Pam\Native\Crypto;
+use Pam\Native\CryptoBackend;
+use Pam\Native\Tooling\MobileRuntimeAudit;
+
+if (!function_exists('pam_native_crypto')) {
+    /**
+     * Test double of the Android/iOS host's pam_native_crypto(): Ed25519 with
+     * libsodium, as the host's verifier gives the same decisions. Records each
+     * operation so a test can prove the host did the verification.
+     */
+    function pam_native_crypto(int $operation, string $key, string $nonce, string $additionalData, string $input): bool|string|null
+    {
+        $GLOBALS['pamNativeCryptoCalls'][] = $operation;
+
+        return $operation === Crypto::NATIVE_ED25519_VERIFY
+            ? sodium_crypto_sign_verify_detached($nonce, $input, $key)
+            : null;
+    }
+}
+
+/** @return array{envelope: string, keyId: string, public: string} a snapshot signed by a fresh key */
+function signed_snapshot_fixture(): array
+{
+    $keypair = sodium_crypto_sign_keypair();
+    $public = sodium_crypto_sign_publickey($keypair);
+    $secret = sodium_crypto_sign_secretkey($keypair);
+    $payload = json_encode(['version' => 1, 'flags' => []], JSON_THROW_ON_ERROR);
+    $revision = 9;
+    $expiry = 2_000_000_000;
+    $keyId = 'production-2026';
+    $message = "pam-native-feature-flags\0{$revision}\0{$expiry}\0{$keyId}\0{$payload}";
+    $envelope = json_encode([
+        'revision' => $revision,
+        'expiresAtUnix' => $expiry,
+        'payload' => base64_encode($payload),
+        'keyId' => $keyId,
+        'signature' => base64_encode(sodium_crypto_sign_detached($message, $secret)),
+    ], JSON_THROW_ON_ERROR);
+
+    return ['envelope' => $envelope, 'keyId' => $keyId, 'public' => $public];
+}
 
 $tests = [];
 $test = static function (string $name, Closure $callback) use (&$tests): void { $tests[$name] = $callback; };
@@ -148,21 +189,7 @@ $test('applies an integer kill switch before targeting and rollout', static func
 });
 
 $test('accepts only trusted, current Ed25519 snapshots', static function () use ($expect): void {
-    $keypair = sodium_crypto_sign_keypair();
-    $public = sodium_crypto_sign_publickey($keypair);
-    $secret = sodium_crypto_sign_secretkey($keypair);
-    $payload = json_encode(['version' => 1, 'flags' => []], JSON_THROW_ON_ERROR);
-    $revision = 9;
-    $expiry = 2_000_000_000;
-    $keyId = 'production-2026';
-    $message = "pam-native-feature-flags\0{$revision}\0{$expiry}\0{$keyId}\0{$payload}";
-    $envelope = json_encode([
-        'revision' => $revision,
-        'expiresAtUnix' => $expiry,
-        'payload' => base64_encode($payload),
-        'keyId' => $keyId,
-        'signature' => base64_encode(sodium_crypto_sign_detached($message, $secret)),
-    ], JSON_THROW_ON_ERROR);
+    ['envelope' => $envelope, 'keyId' => $keyId, 'public' => $public] = signed_snapshot_fixture();
     $snapshot = SignedFlagSnapshot::fromJson($envelope, [$keyId => $public], 1_900_000_000);
     $expect($snapshot->revision === 9);
     $expect($snapshot->provider()->definition('missing') === null);
@@ -172,6 +199,35 @@ $test('accepts only trusted, current Ed25519 snapshots', static function () use 
         $expect(false, 'Untrusted key unexpectedly passed.');
     } catch (InvalidArgumentException) {
     }
+});
+
+$test('verifies snapshots through the host where ext-sodium is missing (Android, iOS)', static function () use ($expect): void {
+    ['envelope' => $envelope, 'keyId' => $keyId, 'public' => $public] = signed_snapshot_fixture();
+    $GLOBALS['pamNativeCryptoCalls'] = [];
+    Crypto::useBackend(CryptoBackend::Native);
+    try {
+        $snapshot = SignedFlagSnapshot::fromJson($envelope, [$keyId => $public], 1_900_000_000);
+        $expect($snapshot->revision === 9);
+        $expect($GLOBALS['pamNativeCryptoCalls'] === [Crypto::NATIVE_ED25519_VERIFY], 'The host did not verify the signature.');
+
+        $document = json_decode($envelope, true, flags: JSON_THROW_ON_ERROR);
+        $signature = base64_decode($document['signature'], true);
+        $signature[0] = chr(ord($signature[0]) ^ 1);
+        $document['signature'] = base64_encode($signature);
+        try {
+            SignedFlagSnapshot::fromJson(json_encode($document, JSON_THROW_ON_ERROR), [$keyId => $public], 1_900_000_000);
+            $expect(false, 'A tampered signature unexpectedly passed the host verification.');
+        } catch (InvalidArgumentException) {
+        }
+        $expect(count($GLOBALS['pamNativeCryptoCalls']) === 2, 'The tampered snapshot was not checked by the host.');
+    } finally {
+        Crypto::useBackend(null);
+    }
+});
+
+$test('uses no PHP extension that the Android and iOS runtime lacks', static function () use ($expect): void {
+    $findings = (new MobileRuntimeAudit())->auditDirectory(dirname(__DIR__).'/src');
+    $expect($findings === [], implode("\n", $findings));
 });
 
 $failures = 0;

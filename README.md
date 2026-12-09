@@ -108,7 +108,7 @@ Typed feature flags with deterministic targeting, percentage rollouts, local ove
 | `FlagDefinition` / `TargetingRule` | Declare defaults, rules and rollouts. |
 | `EvaluationContext` | Provide a stable bucketing identifier and attributes. |
 | `SnapshotStore` | Persist bounded offline-native snapshots. |
-| `SignedFlagSnapshot` | Verify revisioned, expiring Ed25519 configuration envelopes before activation. |
+| `SignedFlagSnapshot` | Verify revisioned, expiring Ed25519 configuration envelopes before activation. Verification goes through `Pam\Native\Crypto`: ext-sodium where it is loaded, the PAM Native host on Android and iOS (PAM Native 1.19 or later). |
 | `FlagProvider` | Supply definitions from memory, JSON or a custom backend. |
 
 All coded states, kinds and variants are sequential integer-backed enums. Use enum cases in application code; do not depend on raw wire numbers.
