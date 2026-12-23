@@ -77,7 +77,7 @@ if ($flags->boolean('checkout.new')) {
 | --- | --- | --- |
 | Android | API 26+ | Native snapshot module `feature-flags.snapshot` |
 | iOS | 15.0+ | CryptoKit |
-| PAM Native | 0.8.0 to < 2.0.0 | From `pam-native.plugin.json`; PHP 8.5+ |
+| PAM Native | 1.19.0 to < 2.0.0 | From `pam-native.plugin.json`; PHP 8.5+ |
 
 <a id="requirements"></a>
 ## <picture><img src=".github/assets/icons/shield.svg" width="22" height="22" alt=""></picture> Requirements
